@@ -34,3 +34,7 @@ On Windows substitute the path to llama-bench.exe. Doctor checks PATH without ex
 Smoke requests one thread, eight generated tokens, no prompt and one repetition. The context of 32 is a planning budget. llama-bench manages its actual context and warmup. CPU is the default. Only request --gpu-layers 1 for an intentional small CUDA trial. Ctrl+C cancels. The timeout applies to inference, excluding inspection, capability probes and cleanup. See [safety limits](ARCHITECTURE.md#stage-2-runtime).
 
 A Windows CPU smoke trial completed with llama-bench build 13792 and stories260K.gguf. It verified eight generated tokens with one thread. GPU execution and Linux remain unverified.
+
+## Synthetic baselines
+
+Run `python -m infercaliper.benchmark --help` for the standalone benchmark command. See [usage and methodology](docs/benchmark.md) and [measured CPU results](docs/results.md). The tiny-model results were unstable.
