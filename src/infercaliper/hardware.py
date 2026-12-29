@@ -3,13 +3,13 @@
 import csv
 import math
 import platform
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import psutil
 
+from .config import find_executable
 from .core import GPU, HardwareProfile
 
 MIB = 1 << 20
@@ -28,7 +28,7 @@ def number(value: str) -> int | None:
 
 
 def devices() -> tuple[GPU, ...] | None:
-    exe = shutil.which("nvidia-smi")
+    exe = find_executable("nvidia-smi")
     if not exe:
         return None
     fields = "index,name,driver_version,compute_cap,memory.total,memory.free,utilization.gpu,temperature.gpu,power.draw,clocks.gr"

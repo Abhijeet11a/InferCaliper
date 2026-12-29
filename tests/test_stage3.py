@@ -298,6 +298,18 @@ def test_fail_closed(
         baseline.run(EXE, EXE, db, W, resume=result["id"])
 
 
+def test_vram_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
+    monitor = baseline.Monitor(True, {"cpu": 1, "gpu": 1 << 20})
+    monkeypatch.setattr(hardware, "memory", lambda: (8 << 30, 5 << 30))
+    card = GPU(0, "gpu", "vendor", total=5 << 30, temperature_c=40)
+    required = (1 << 30) + (1 << 20)
+    monkeypatch.setattr(hardware, "devices", lambda: (replace(card, free=required),))
+    monitor.sample("before")
+    required -= 1
+    with pytest.raises(baseline.Infeasible, match="VRAM"):
+        monitor.sample("before")
+
+
 def test_thermal(monkeypatch: pytest.MonkeyPatch) -> None:
     monitor = baseline.Monitor(True, {"cpu": 1, "gpu": 1})
     monkeypatch.setattr(hardware, "memory", lambda: (8 << 30, 5 << 30))

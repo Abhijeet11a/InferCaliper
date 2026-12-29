@@ -110,9 +110,12 @@ p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)'])
 pathlib.Path(sys.argv[1]).write_text(f'{os.getpid()} {p.pid}')
 time.sleep(30)"""
     event = Event()
+    # Windows launches an isolated Python job supervisor before both children.
+    # Leave time for the PID handshake even during concurrent package builds.
+    timeout = 8 if sys.platform == "win32" else 2
 
     def stop() -> None:
-        for _ in range(300):
+        for _ in range(timeout * 100):
             if marker.exists():
                 event.set()
                 return
@@ -123,7 +126,7 @@ time.sleep(30)"""
     with pytest.raises(
         BackendError, match="Cancelled" if mode == "cancel" else "timed out"
     ):
-        execute([sys.executable, "-c", code, str(marker)], 2, event)
+        execute([sys.executable, "-c", code, str(marker)], timeout, event)
     for pid in map(int, marker.read_text().split()):
         for _ in range(50):
             if not psutil.pid_exists(pid):

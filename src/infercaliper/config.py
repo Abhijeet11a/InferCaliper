@@ -2,8 +2,8 @@
 
 import json
 import logging
+import os
 import platform
-import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,6 +81,18 @@ def configure_logging(level: str) -> logging.Logger:
     return logger
 
 
+def find_executable(name: str) -> str | None:
+    """Search absolute PATH entries only, without implicit Windows cwd lookup."""
+    filename = name + ".exe" if os.name == "nt" else name
+    for directory in os.get_exec_path():
+        base = Path(directory)
+        if base.is_absolute():
+            candidate = base / filename
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+    return None
+
+
 def doctor() -> dict[str, object]:
     """Check local executable discovery without executing an untrusted binary."""
     return {
@@ -88,5 +100,5 @@ def doctor() -> dict[str, object]:
         "python": platform.python_version(),
         "os": platform.system(),
         "architecture": platform.machine(),
-        "llama_bench_available": shutil.which("llama-bench") is not None,
+        "llama_bench_available": find_executable("llama-bench") is not None,
     }

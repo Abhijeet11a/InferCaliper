@@ -25,6 +25,7 @@ from .config import (
     InferCaliperError,
     configure_logging,
     doctor,
+    find_executable,
     load_config,
 )
 from .measurements import Record
@@ -263,7 +264,7 @@ def dispatch(
     if cmd == "backends" and a.action == "list":
         return {
             "backends": [
-                {"name": "llama-bench", "executable": shutil.which("llama-bench")}
+                {"name": "llama-bench", "executable": find_executable("llama-bench")}
             ]
         }, 0
     alias = {"scan": "hardware", "models": "inspect", "backends": "backend"}

@@ -4,7 +4,6 @@ import json
 import math
 import os
 import re
-import shutil
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
@@ -14,7 +13,7 @@ from threading import Event
 from platformdirs import user_cache_path
 
 from . import hardware
-from .config import BackendError
+from .config import BackendError, find_executable
 from .core import (
     BackendCapabilities,
     BenchmarkResult,
@@ -80,7 +79,7 @@ class LlamaBench:
     def __init__(
         self, path: Path | None = None, timeout: float = 30, cancel: Event | None = None
     ):
-        found = str(path) if path else shutil.which("llama-bench")
+        found = str(path) if path else find_executable("llama-bench")
         if not found:
             raise BackendError(
                 "llama-bench missing. Provide --backend or add a trusted build to PATH."
