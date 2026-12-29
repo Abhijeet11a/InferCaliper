@@ -127,3 +127,89 @@ def test_running_experiment_is_inconclusive(tmp_path: Path) -> None:
         data = invoke(db, "export", key, "--format", "csv")
         assert isinstance(data, str)
         assert next(csv.DictReader(data.splitlines()))["arm"] == "'=1+2"
+
+
+@pytest.mark.parametrize(
+    "rate,threshold,code",
+    [(95, 5, 4), (95, 6, 0), (100, 5, 0), (99, 1, 4), (100, 0, 6)],
+)
+def test_regression_cli(tmp_path: Path, rate: int, threshold: int, code: int) -> None:
+    import subprocess
+
+    db = tmp_path / "ci.db"
+    old, new = sample(db, 100), sample(db, rate)
+    result = subprocess.run(
+        [
+            "infercaliper",
+            "--json",
+            "compare",
+            old,
+            new,
+            "--database",
+            str(db),
+            "--check",
+            "--threshold-pct",
+            str(threshold),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert result.returncode == code, result.stderr
+    data = json.loads(result.stdout)
+    assert data["change_pct"]["decode"] == {
+        "measurement": rate - 100,
+        "holdout": rate - 100,
+    }
+    assert (
+        data["verdict"]
+        == {0: "within_threshold", 4: "regression", 6: "inconclusive"}[code]
+    )
+
+
+def test_comparison_guards(tmp_path: Path) -> None:
+    db = tmp_path / "runs.db"
+    a, b = [experiments.read(db, sample(db, rate)) for rate in (100, 80)]
+    for value in (float("nan"), float("inf"), -1, 100, True):
+        with pytest.raises(ConfigError):
+            records.compare(a, b, value)
+    stats = b["summary"]["backend"]["holdout"]["decode"]["tokens_per_second"]
+    stats["median_ci95"] = [79, 98]
+    assert records.compare(a, b)["verdict"] == "inconclusive"
+    b["summary"]["reported_configuration"] = {"n_threads": 4}
+    assert records.compare(a, b)["differences"] == ["reported_configuration"]
+    for field in (
+        "hardware",
+        "backend",
+        "model",
+        "workload",
+        "baseline",
+        "method_version",
+    ):
+        altered = dict(b, compatibility={**b["compatibility"], field: None})
+        result = records.compare(a, altered)
+        assert result["verdict"] == "incompatible" and field in result["differences"]
+
+
+def test_portable_formats(tmp_path: Path) -> None:
+    db = tmp_path / "runs.db"
+    run = experiments.read(db, sample(db))
+    run["summary"]["reported_configuration"] = {"model_path": "private", "n_threads": 2}
+    run["compatibility"]["backend"] = {
+        "executable": "private",
+        "sha256": "abc",
+        "build": "1.0 /private/path",
+    }
+    run["summary"]["reason"] = "private"
+    run["attempts"][0]["settings"] = {"password": "private"}
+    for fmt in ("json", "csv", "manifest", "markdown", "yaml", "html"):
+        data = records.export(run, fmt)
+        assert "private" not in str(data)
+        assert data == records.export(run, fmt)
+    yaml = records.export(run, "yaml")
+    assert isinstance(yaml, str) and json.loads(
+        yaml.removeprefix("---")
+    ) == records.manifest(run)
+    with pytest.raises(ConfigError):
+        records.export(run, "bogus")

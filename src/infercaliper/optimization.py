@@ -1,5 +1,6 @@
 """Run deterministic search plans against the guarded Stage 3 sampler."""
 
+import hashlib
 import json
 import shlex
 import sqlite3
@@ -257,11 +258,34 @@ class Session:
             if plan["strategy"] == "compare"
             else [plan["strategy"]]
         )
+        replay = plan.get("replay")
+        if (
+            replay is not None
+            and hashlib.sha256(journal.encode(options).encode()).hexdigest()
+            != plan["space_digest"]
+        ):
+            raise Stop("Incompatible replay search space.")
+        if replay is not None and any(
+            len(order) != min(plan["trials"], len(options))
+            or max(order) >= len(options)
+            for order in replay.values()
+        ):
+            raise Stop("Incompatible screening order.")
         history: dict[str, list[Record]] = {a: [] for a in arms}
         out["search"] = history
         for step in range(min(plan["trials"], len(options))):
             for arm in arms[:: 1 if step % 2 == 0 else -1]:
-                i = search.suggest(arm, options, history[arm], self.w.seed)
+                i = (
+                    replay[arm][step]
+                    if replay
+                    else search.suggest(
+                        arm,
+                        options,
+                        history[arm],
+                        self.w.seed,
+                        self.host.physical_cores,
+                    )
+                )
                 history[arm].append(self.evaluate(arm, i, options[i], False))
         finalists: dict[str, list[int]] = {}
         for arm, h in history.items():

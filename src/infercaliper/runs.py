@@ -13,17 +13,56 @@ from .measurements import Record
 from .workloads import Workload
 
 
-def saved(args: argparse.Namespace, db: Path) -> tuple[Workload, Record | None]:
-    source = args.id
-    path = Path(source)
-    if args.action == "reproduce" and path.is_file():
-        with path.open("rb") as stream:
-            data = stream.read(32 * 1024 * 1024 + 1)
-        if len(data) > 32 * 1024 * 1024:
-            raise ConfigError("Manifest exceeds 32 MiB. Use a local experiment ID.")
+def read_manifest(path: Path) -> Record:
+    with path.open("rb") as stream:
+        data = stream.read(32 * 1024 * 1024 + 1)
+    if len(data) > 32 * 1024 * 1024:
+        raise ConfigError("Manifest exceeds 32 MiB. Use a local experiment ID.")
+    try:
         row = json.loads(data)
+    except (ValueError, RecursionError) as exc:
+        raise ConfigError("Invalid JSON manifest.") from exc
+    if not isinstance(row, dict):
+        raise ConfigError("Expected a manifest object.")
+    return row
+
+
+def saved(args: argparse.Namespace, db: Path) -> tuple[Workload, Record | None]:
+    path = Path(args.id)
+    if args.action == "reproduce" and path.is_file():
+        row = read_manifest(path)
     else:
-        row = experiments.read(db, records.resolve(db, source))
+        row = experiments.read(db, records.resolve(db, args.id))
+    if args.action == "resume":
+        if row["status"] not in ("interrupted", "running"):
+            raise ConfigError(
+                "Only interrupted experiments can resume. Use reproduce for a fresh run."
+            )
+        args.resume = row["id"]
+    result = load_spec(row, args.model, args.backend, args.allow_cuda)
+    args.cpu_reference = row["compatibility"]["baseline"] == "cpu-reference"
+    return result
+
+
+def load_spec(
+    row: Record, model: Path, backend: Path, allow_cuda: bool
+) -> tuple[Workload, Record | None]:
+    try:
+        return _validate(row, model, backend, allow_cuda)
+    except (
+        KeyError,
+        TypeError,
+        AttributeError,
+        ValueError,
+        RecursionError,
+        OverflowError,
+    ) as exc:
+        raise ConfigError("Invalid experiment manifest or search settings.") from exc
+
+
+def _validate(
+    row: Record, model: Path, backend: Path, allow_cuda: bool
+) -> tuple[Workload, Record | None]:
     if (
         not isinstance(row, dict)
         or type(row.get("schema_version")) is not int
@@ -41,17 +80,10 @@ def saved(args: argparse.Namespace, db: Path) -> tuple[Workload, Record | None]:
         )
     ):
         raise ConfigError("Unsupported method or reference.")
-    if spec["allow_cuda"] is not args.allow_cuda:
+    if spec["allow_cuda"] is not allow_cuda:
         raise ConfigError(
             "CUDA permission must match the saved run. Pass --allow-cuda only for a trusted CUDA run."
         )
-    args.cpu_reference = spec["baseline"] == "cpu-reference"
-    if args.action == "resume":
-        if row["status"] not in ("interrupted", "running"):
-            raise ConfigError(
-                "Only interrupted experiments can resume. Use reproduce for a fresh run."
-            )
-        args.resume = row["id"]
     w = Workload(**spec["workload"])
     if asdict(w) != spec["workload"]:
         raise ConfigError("Incomplete workload.")
@@ -59,13 +91,21 @@ def saved(args: argparse.Namespace, db: Path) -> tuple[Workload, Record | None]:
     if "optimization" in spec:
         if (
             not isinstance(plan, dict)
-            or args.cpu_reference
-            or plan["cuda"] is not args.allow_cuda
+            or spec["baseline"] == "cpu-reference"
+            or plan["cuda"] is not allow_cuda
         ):
             raise ConfigError("Invalid saved device settings.")
+        if "screening_order" in row:
+            plan = dict(
+                plan,
+                replay=row["screening_order"],
+                space_digest=hashlib.sha256(
+                    experiments.encode(row["resolved_space"]).encode()
+                ).hexdigest(),
+            )
         optimize.validate(w, plan)
     for field in ("model", "backend"):
-        local = getattr(args, field)
+        local = model if field == "model" else backend
         if not local.is_file():
             raise ConfigError(f"Select a local --{field} file.")
         with local.open("rb") as stream:
@@ -91,18 +131,7 @@ def execute(
     elif args.command == "benchmark":
         w, plan = benchmark.build(args), None
     else:
-        try:
-            w, plan = saved(args, db)
-        except (
-            KeyError,
-            TypeError,
-            AttributeError,
-            ValueError,
-            RecursionError,
-        ) as exc:
-            raise ConfigError(
-                "Invalid experiment manifest or search settings."
-            ) from exc
+        w, plan = saved(args, db)
     if args.dry_run:
         return {
             "dry_run": True,

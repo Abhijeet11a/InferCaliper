@@ -245,9 +245,19 @@ def dispatch(
             else {"experiments": records.list_runs(db)}
         ), 0
     if cmd in ("experiments", "experiment", "export", "compare", "report"):
-        if cmd == "export" and a.json and a.format == "csv" and not a.output:
-            raise ConfigError("Use --output for CSV with --json.")
-        return records.run(a, db), 0
+        if (
+            cmd == "export"
+            and a.json
+            and a.format not in ("json", "manifest")
+            and not a.output
+        ):
+            raise ConfigError("Use --output for text formats with --json.")
+        output = records.run(a, db)
+        if cmd == "compare" and a.check and isinstance(output, dict):
+            return output, {"regression": 4, "incompatible": 5, "inconclusive": 6}.get(
+                output["verdict"], 0
+            )
+        return output, 0
     if cmd == "doctor":
         return doctor(), 0
     if cmd == "backends" and a.action == "list":

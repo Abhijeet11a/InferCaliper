@@ -6,9 +6,10 @@ import argparse
 import csv
 import io
 import json
+import re
 from pathlib import Path
 
-from . import experiments
+from . import experiments, reporting
 from .config import ConfigError
 from .measurements import Record, compare_rates
 from .search import FLAGS
@@ -29,7 +30,7 @@ def register(
         (
             commands,
             "export",
-            "export a JSON run or CSV attempts without local commands",
+            "export portable measurements, reports or a replay manifest",
         ),
     ):
         parser = parent.add_parser(
@@ -41,9 +42,24 @@ def register(
         if name != "list":
             parser.add_argument("id", metavar="ID", help="experiment ID or latest")
         if name == "compare":
+            parser.add_argument(
+                "--threshold-pct",
+                type=float,
+                default=5.0,
+                help="minimum confirmed throughput drop in both phases (default 5)",
+            )
+            parser.add_argument(
+                "--check",
+                action="store_true",
+                help="exit 4 on regression, 5 on incompatibility, 6 on inconclusive evidence",
+            )
             parser.add_argument("other", metavar="OTHER", help="second ID or latest")
         if name == "export":
-            parser.add_argument("--format", choices=("json", "csv"), default="json")
+            parser.add_argument(
+                "--format",
+                choices=("json", "csv", "manifest", "yaml", "markdown", "html"),
+                default="json",
+            )
             parser.add_argument("--output", type=Path, help="new file (default stdout)")
     return actions
 
@@ -149,7 +165,11 @@ def report(run: Record) -> Record:
     )
 
 
-def _compare(first: Record, other: Record) -> Record:
+def compare(first: Record, other: Record, threshold_pct: float = 5.0) -> Record:
+    if type(threshold_pct) not in (int, float) or not 0 <= threshold_pct < 100:
+        raise ConfigError(
+            "Regression threshold must be between 0 (inclusive) and 100 (exclusive)."
+        )
     a, b = first["compatibility"], other["compatibility"]
     missing = object()
     differences = sorted(
@@ -157,7 +177,15 @@ def _compare(first: Record, other: Record) -> Record:
     )
     if first.get("resolved_space") != other.get("resolved_space"):
         differences.append("resolved_space")
+    if first["status"] == other["status"] == "complete":
+        for field in ("reported_configuration", "reported_default"):
+            if (first["summary"] or {}).get(field) != (other["summary"] or {}).get(
+                field
+            ):
+                differences.append(field)
     result: Record = {
+        "threshold_pct": threshold_pct,
+        "verdict": "incompatible" if differences else "inconclusive",
         "reference": report(first),
         "other": report(other),
         "compatible": not differences,
@@ -167,6 +195,53 @@ def _compare(first: Record, other: Record) -> Record:
         result["tokens_per_second"] = {
             kind: compare_rates(first, other, kind) for kind in ("prefill", "decode")
         }
+        changes: Record = {}
+        decisions: Record = {}
+        for kind, direction in result["tokens_per_second"].items():
+            phases: Record = {}
+            margins = []
+            for phase in ("measurement", "holdout"):
+                pair = [
+                    _rates(r["summary"] or {}).get(phase, {}).get(kind)
+                    for r in (first, other)
+                ]
+                if not all(pair):
+                    continue
+                ref, current = pair
+                phases[phase] = (
+                    100 * (current["median"] - ref["median"]) / ref["median"]
+                )
+                left, right = ref["median_ci95"], current["median_ci95"]
+                if left and right:
+                    # Bound the drop even at the least favorable interval endpoints.
+                    margins.append(
+                        (
+                            100 * (left[0] - right[1]) / left[0],
+                            100 * (left[1] - right[0]) / left[1],
+                        )
+                    )
+            if not phases and not a["workload"].get(
+                "input_tokens" if kind == "prefill" else "output_tokens"
+            ):
+                continue
+            changes[kind] = phases
+            decisions[kind] = "inconclusive"
+            if len(margins) != 2 or any(
+                r["status"] != "complete" or r["summary"]["stability"] != "stable"
+                for r in (first, other)
+            ):
+                continue
+            if direction == "slower" and all(
+                low >= threshold_pct for low, high in margins
+            ):
+                decisions[kind] = "regression"
+            elif all(high < threshold_pct for low, high in margins):
+                decisions[kind] = "within_threshold"
+        result.update(change_pct=changes, checks=decisions)
+        if "regression" in decisions.values():
+            result["verdict"] = "regression"
+        elif decisions and "inconclusive" not in decisions.values():
+            result["verdict"] = "within_threshold"
     return result
 
 
@@ -187,25 +262,197 @@ _FIELDS = (
     "seconds_per_output_token",
     "process_wall_seconds",
     "elapsed_seconds",
+    "settings",
+    "n_gpu_layers",
     "observed_peak_system_ram_unavailable_bytes",
     "observed_peak_device_vram_used_bytes",
 )
 
 
-def _export(run: Record, fmt: str) -> Record | str:
-    rows = [{k: a.get(k) for k in _FIELDS} for a in run["attempts"]]
-    if fmt == "json":
-        return {
-            **report(run),
-            "schema_version": run["schema_version"],
-            "compatibility": run["compatibility"],
-            "resolved_space": run.get("resolved_space"),
-            "attempts": rows,
+def _settings(values: Record | None) -> Record:
+    return {k: v for k, v in (values or {}).items() if k in FLAGS}
+
+
+def _summary(summary: Record) -> Record:
+    # Project known scientific fields. Backend diagnostics, commands and raw
+    # configurations can contain local paths or arbitrary environment data.
+    clean: Record = {
+        k: summary[k]
+        for k in (
+            "status",
+            "stability",
+            "trial_failure_rate",
+            "attempt_count",
+            "backend",
+            "observed_system_peaks",
+            "verdict",
+            "quality",
+            "elapsed_seconds",
+            "pareto",
+            "pareto_axes",
+            "minima",
+            "arm_results",
+            "finalists",
+            "improvement_pct",
+        )
+        if k in summary
+    }
+    for name in (
+        "reported_configuration",
+        "reported_default",
+        "selected_configuration",
+    ):
+        if summary.get(name):
+            clean[name] = _settings(summary[name])
+    if summary.get("reason") in (
+        "No independently demonstrated improvement.",
+        "No eligible screening results.",
+        "No supported alternatives.",
+        "Duration budget exhausted.",
+        "Cancelled.",
+    ):
+        clean["reason"] = summary["reason"]
+
+    def trial(item: Record) -> Record:
+        result: Record = {
+            k: item[k]
+            for k in (
+                "index",
+                "arm",
+                "classification",
+                "score",
+                "peaks",
+                "time",
+                "decode",
+                "prefill",
+                "ram",
+                "memory",
+                "comparison",
+                "improvement_pct",
+            )
+            if k in item
         }
+        result["settings"] = _settings(item.get("settings"))
+        if item.get("reason") in (
+            "Missing in-run telemetry.",
+            "Backend step duration exceeded.",
+            "Unstable or insufficient measurements.",
+        ):
+            result["reason"] = item["reason"]
+        if "summary" in item:
+            result["summary"] = _summary(item["summary"])
+        return result
+
+    for name in ("baseline", "confirmation_baseline", "stopped_trial"):
+        if isinstance(summary.get(name), dict):
+            clean[name] = trial(summary[name])
+    if "search" in summary:
+        clean["search"] = {
+            arm: [trial(t) for t in items] for arm, items in summary["search"].items()
+        }
+        clean["confirmation"] = [trial(t) for t in summary.get("confirmation", [])]
+    return clean
+
+
+def manifest(run: Record) -> Record:
+    spec = run["compatibility"]
+    portable = {
+        k: spec[k]
+        for k in (
+            "method_version",
+            "infercaliper_version",
+            "python",
+            "os_release",
+            "hardware",
+            "hardware_sha256",
+            "model",
+            "backend",
+            "workload",
+            "baseline",
+            "allow_cuda",
+            "search_space",
+            "order_seed",
+            "optimization",
+        )
+        if k in spec
+    }
+    for key, fields in (
+        ("model", ("sha256", "architecture", "bytes", "parameters")),
+        ("backend", ("sha256", "build", "commit", "flags", "devices")),
+        (
+            "hardware",
+            (
+                "cpu",
+                "logical_threads",
+                "os",
+                "architecture",
+                "manufacturer",
+                "physical_cores",
+                "instructions",
+                "total_ram",
+                "gpus",
+            ),
+        ),
+    ):
+        if key in portable:
+            portable[key] = {k: v for k, v in spec[key].items() if k in fields}
+    # Version lines and model metadata are free-form, even for local files.
+    for field, name in (
+        ("backend", "build"),
+        ("model", "architecture"),
+        ("hardware", "cpu"),
+        ("hardware", "manufacturer"),
+    ):
+        value = portable.get(field, {}).get(name)
+        if isinstance(value, str) and (
+            not re.fullmatch(r"[\w .(),+-]{1,160}", value)
+            or re.search(r"(?i)\b(password|secret|token|bearer|api.key)\b", value)
+        ):
+            portable[field][name] = "redacted"
+    result: Record = {
+        "schema_version": run["schema_version"],
+        "compatibility": portable,
+        "resolved_space": run.get("resolved_space"),
+    }
+    summary = run["summary"] or {}
+    if run["status"] == "complete" and summary.get("search"):
+        result["screening_order"] = {
+            arm: [t["index"] for t in items] for arm, items in summary["search"].items()
+        }
+    return result
+
+
+def export(run: Record, fmt: str) -> Record | str:
+    config = manifest(run)
+    if fmt == "manifest":
+        return config
+    if fmt == "yaml":
+        return (
+            "---\n"
+            + json.dumps(config, indent=2, allow_nan=False, sort_keys=True)
+            + "\n"
+        )
+    rows = [{k: a.get(k) for k in _FIELDS} for a in run["attempts"]]
+    for row, attempt in zip(rows, run["attempts"], strict=True):
+        row["settings"] = _settings(row["settings"])
+        layers = attempt.get("raw", {}).get("n_gpu_layers")
+        if type(layers) is int and layers >= 0:
+            row["n_gpu_layers"] = layers
+    if fmt in ("json", "markdown", "html"):
+        data = {
+            **report(run),
+            **config,
+            "attempts": rows,
+            "summary": _summary(run["summary"] or {}),
+        }
+        return data if fmt == "json" else reporting.render(data, fmt)
+    if fmt != "csv":
+        raise ConfigError("Unknown export format.")
     stream = io.StringIO()
     writer = csv.DictWriter(stream, fieldnames=_FIELDS, lineterminator="\n")
     writer.writeheader()
     for row in rows:
+        row["settings"] = experiments.encode(row["settings"])
         for field, value in row.items():
             if isinstance(value, str) and value.lstrip().startswith(
                 ("=", "+", "-", "@")
@@ -220,12 +467,14 @@ def run(args: argparse.Namespace, db: Path) -> Record | str:
         return {"experiments": list_runs(db)}
     record = experiments.read(db, resolve(db, args.id))
     if args.command == "compare":
-        return _compare(record, experiments.read(db, resolve(db, args.other)))
+        return compare(
+            record, experiments.read(db, resolve(db, args.other)), args.threshold_pct
+        )
     if args.command == "report":
         return report(record)
     if args.command != "export":
         return record
-    data = _export(record, args.format)
+    data = export(record, args.format)
     if args.output is None:
         return data
     content = (

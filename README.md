@@ -2,11 +2,13 @@
 
 **Work in progress. This is an unfinished development build.**
 
+Use the [Python SDK](docs/sdk.md) to run experiments and the [research guide](docs/research.md) to replay them, export reports and check regressions. See the [bounded CPU evaluation](research/stage6.md) for results and limitations.
+
 The [terminal guide](docs/terminal.md) walks through a first CPU run, the live dashboard, experiment recovery and JSON automation.
 
 InferCaliper measures and tunes local GGUF inference with llama-bench. Start with the [optimization guide](docs/optimization.md) for a bounded CPU comparison, constraints and interpretation of inconclusive results.
 
-Use `infercaliper optimize --help` to explore grid, random and adaptive search. The optimizer checks resource limits and repeats measurements for finalists and the default. In our tiny-model CPU comparison, neither random nor adaptive search demonstrated a reliable speedup. The result was inconclusive.
+Use `infercaliper optimize --help` to explore grid, random, adaptive and hardware-seeded search. The optimizer checks resource limits and repeats measurements for finalists and the default. In our tiny-model CPU comparison, neither random nor adaptive search demonstrated a reliable speedup. The result was inconclusive.
 
 ## Install from source
 

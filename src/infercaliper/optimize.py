@@ -134,7 +134,7 @@ def build(a: argparse.Namespace) -> tuple[Workload, Record]:
 
 def validate(w: Workload, plan: Record) -> None:
     if (
-        set(plan)
+        set(plan) - ({"replay", "space_digest"} if "replay" in plan else set())
         != {
             "version",
             "strategy",
@@ -177,3 +177,25 @@ def validate(w: Workload, plan: Record) -> None:
         raise ConfigError(
             "Use positive limits and token counts, 1-1000 trials and at least six confirmation samples."
         )
+    if "replay" in plan:
+        if (
+            not isinstance(plan.get("space_digest"), str)
+            or len(plan["space_digest"]) != 64
+        ):
+            raise ConfigError("Missing replay space digest.")
+        order = plan["replay"]
+        arms = (
+            {"random", "adaptive"}
+            if plan["strategy"] == "compare"
+            else {plan["strategy"]}
+        )
+        if not isinstance(order, dict) or set(order) != arms:
+            raise ConfigError("Invalid replay arms.")
+        for indices in order.values():
+            if (
+                not isinstance(indices, list)
+                or not 1 <= len(indices) <= plan["trials"]
+                or any(type(i) is not int or i < 0 for i in indices)
+                or len(set(indices)) != len(indices)
+            ):
+                raise ConfigError("Invalid screening order.")

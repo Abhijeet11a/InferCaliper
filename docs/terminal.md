@@ -45,7 +45,7 @@ infercaliper reproduce run.json --model "model.gguf" --backend "./llama-bench"
 
 Resume reuses completed positions and enforces the original compatibility checks. Reproduce accepts an ID or a JSON export up to 32 MiB and creates a new run using saved settings. It checks model and backend SHA-256, ignores embedded commands and requires renewed `--allow-cuda` permission for CUDA runs. Review trusted inputs with `--dry-run` first. The current hardware can change the available search space and measurements. Compare lists mismatches and applies the existing rate test only to compatible benchmarks. Optimizations are displayed side by side. Both resume and reproduce are also under `experiments`.
 
-Exports refuse existing destinations. Omit `--output` to stream JSON or CSV. JSON includes hardware identity, file digests, settings, summaries and selected sample fields. CSV includes attempt measurements. Neither includes raw backend output or local command lines. Review exports before sharing. The full local record from `experiments show --json` can include private paths.
+Exports refuse existing destinations. Omit `--output` to stream the chosen format. See [research exports and CI checks](research.md) for manifest, YAML, Markdown, HTML and regression options. JSON includes hardware identity, file digests, settings, summaries and selected sample fields. CSV includes attempt measurements. Neither includes raw backend output or local command lines. Review exports before sharing. The full local record from `experiments show --json` can include private paths.
 
 ## Configuration and automation
 

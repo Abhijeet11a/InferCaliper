@@ -98,10 +98,22 @@ STRATEGIES: dict[str, Strategy] = {
     "grid": lambda p, o, h, r: p[0],
     "random": lambda p, o, h, r: r.choice(p),
     "adaptive": adaptive,
+    "hardware": adaptive,
 }
 
 
-def suggest(name: str, options: list[Record], history: list[Record], seed: int) -> int:
+def suggest(
+    name: str,
+    options: list[Record],
+    history: list[Record],
+    seed: int,
+    physical_cores: int | None = None,
+) -> int:
+    if name == "hardware" and not history and physical_cores:
+        # Probe a smaller CPU team before adaptive search, changing only threads.
+        target = {"n_threads": max(1, physical_cores // 2)}
+        if target in options:
+            return options.index(target)
     used = {r["index"] for r in history}
     pool = [i for i in range(len(options)) if i not in used]
     return STRATEGIES[name](pool, options, history, Random(f"{seed}/{len(history)}"))
