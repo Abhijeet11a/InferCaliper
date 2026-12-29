@@ -1,46 +1,66 @@
 # InferCaliper
 
-**Work in progress. This is an unfinished development build.**
+Measure local GGUF inference, compare settings and save the evidence behind a tuning decision. InferCaliper runs a local llama-bench executable, records individual attempts in SQLite and makes the same experiments available from the terminal and Python.
 
-Use the [Python SDK](docs/sdk.md) to run experiments and the [research guide](docs/research.md) to replay them, export reports and check regressions. See the [bounded CPU evaluation](research/stage6.md) for results and limitations.
+**0.1.0rc1 · Local release candidate** · Registry publication is upcoming. Install from this checkout or a local distribution. Inference needs no hosted service or API key.
 
-The [terminal guide](docs/terminal.md) walks through a first CPU run, the live dashboard, experiment recovery and JSON automation.
-
-InferCaliper measures and tunes local GGUF inference with llama-bench. Start with the [optimization guide](docs/optimization.md) for a bounded CPU comparison, constraints and interpretation of inconclusive results.
-
-Use `infercaliper optimize --help` to explore grid, random, adaptive and hardware-seeded search. The optimizer checks resource limits and repeats measurements for finalists and the default. In our tiny-model CPU comparison, neither random nor adaptive search demonstrated a reliable speedup. The result was inconclusive.
+[Installation](docs/installation.md) · [CLI](docs/terminal.md) · [Python SDK](docs/sdk.md) · [Research and reports](docs/research.md) · [Changelog](CHANGELOG.md)
 
 ## Install from source
 
-In a fresh Python 3.11+ virtual environment, run these commands from the checkout.
+Use a fresh Python 3.11+ virtual environment in the checkout. The preview below needs neither a model nor a backend. It validates the requested settings without running inference.
 
 ~~~sh
 python -m pip install .
 infercaliper --version
 infercaliper doctor
+infercaliper optimize --model model.gguf --profile quick --dry-run --json
 ~~~
 
-For development, install with `python -m pip install -e ".[dev]"` and run `python -m pytest`. No package registry release is provided.
+For a CLI-only install, use `pipx install .` instead. See [installation](docs/installation.md) for platform-specific commands, wheel and source archive installation, and troubleshooting.
 
-[Architecture](ARCHITECTURE.md) · [Requirements](docs/requirements.md) · [Prior work](research/competition.md)
+## Make a local measurement
 
-## Local diagnostics and smoke trial
-
-Use a trusted local llama-bench from the [official llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases). Choose the matching OS and CPU or CUDA build, verify the release digest before extraction and keep its libraries beside the executable. Supply the absolute executable path via --backend or use a trusted PATH. InferCaliper installs nothing. Use a local unsplit GGUF from a trusted source. Avoid commas in its path.
+Start with an unsplit GGUF and a trusted CPU build of llama-bench. Replace the paths below with your files. On Windows select `./llama-bench.exe`. Keep the backend libraries together and avoid commas in the model path. Backend inspection and inference execute the chosen binary with your privileges.
 
 ~~~sh
-infercaliper hardware
-infercaliper inspect model.gguf
-infercaliper backend --backend /path/to/llama-bench
-infercaliper smoke model.gguf --backend /path/to/llama-bench --timeout 30
+infercaliper models inspect "model.gguf"
+infercaliper backends inspect --backend "./llama-bench"
+infercaliper smoke "model.gguf" --backend "./llama-bench" --timeout 30
+infercaliper benchmark "model.gguf" --backend "./llama-bench" --cpu-reference --database study.db
+infercaliper report latest --database study.db
+infercaliper export latest --database study.db --format html --output baseline.html
 ~~~
 
-On Windows substitute the path to llama-bench.exe. Doctor checks PATH without executing the backend. Backend and smoke execute the selected program with your privileges. Hardware uses psutil and optional nvidia-smi. A null value indicates unknown telemetry. Check backend.cuda_devices in the backend command output for CUDA support (an empty list means none reported).
+Smoke generates eight tokens. A benchmark measures synthetic prompt processing and token generation separately. Open `baseline.html` offline to inspect the results. For a shared journal, select a specific ID from `infercaliper experiments list --database study.db` instead of `latest`. Existing report files are protected against overwrites.
 
-Smoke requests one thread, eight generated tokens, no prompt and one repetition. The context of 32 is a planning budget. llama-bench manages its actual context and warmup. CPU is the default. Only request --gpu-layers 1 for an intentional small CUDA trial. Ctrl+C cancels. The timeout applies to inference, excluding inspection, capability probes and cleanup. See [safety limits](ARCHITECTURE.md#stage-2-runtime).
+Read the same journal from Python in the environment where you installed the package.
 
-Windows CPU and CUDA smoke trials completed with llama-bench build 13792 and stories260K.gguf. A verbose check confirmed one layer on an RTX 4050 Laptop GPU. See the [Stage 5 checks](docs/stage5.md) for the scope and limitations of these measurements.
+~~~python
+from infercaliper import Client
 
-## Synthetic baselines
+study = Client("study.db")
+for run in study.list_runs():
+    print(run["id"], run["status"], study.report(run["id"])["successful_attempts"])
+~~~
 
-Run `python -m infercaliper.benchmark --help` for the standalone benchmark command. See [usage and methodology](docs/benchmark.md) and [measured CPU results](docs/results.md). The tiny-model results were unstable.
+Try the [CPU benchmark](examples/cpu.py) and [offline report](examples/report.py) examples, or use the [SDK guide](docs/sdk.md) to replay a manifest and compare two runs.
+
+## Decide whether to change a setting
+
+Use `infercaliper optimize --help` to explore grid, random, adaptive and hardware-seeded searches. Set resource limits and preview the plan before launching a search. InferCaliper screens alternatives, then measures finalists and the backend default again. A completed run can be inconclusive.
+
+In a [Windows CPU study](research/stage6.md) on stories260K, the hardware-seeded finalist measured 4,194.7 decode tokens/s against 2,989.6 for the default. **Keep the default** was still the supported decision. Repeated controls were unstable and none of the four strategies confirmed a gain. This tiny synthetic workload cannot predict application latency or generated text quality.
+
+- [Benchmark methodology](docs/benchmark.md) and [CPU baselines](docs/results.md) explain workloads, holdouts and uncertainty.
+- [Optimization](docs/optimization.md) covers objectives, constraints and confirmation.
+- [Terminal guide](docs/terminal.md) covers the live dashboard, cancellation, recovery and JSON automation.
+- [Research guide](docs/research.md) explains reproducibility, regression checks and shareable exports. Review hardware identifiers and file digests before sharing. Keep raw journals private.
+
+## Development
+
+Install with `python -m pip install -e ".[dev]"` in a dedicated environment and run `python -m pytest`. The [architecture](ARCHITECTURE.md), [requirements](docs/requirements.md) and [prior work](research/competition.md) describe the design and its limits.
+
+## License
+
+InferCaliper is distributed under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependencies and separately supplied software.

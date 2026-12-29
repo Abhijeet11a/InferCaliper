@@ -1,6 +1,45 @@
 # InferCaliper Python SDK
 
-Use the same local installation and trusted CPU build as the [terminal workflow](terminal.md). The Python API runs synchronously and requires no terminal. Supply a local GGUF and an executable that you trust. Even inspection runs the selected executable.
+Use a [pip installation](installation.md) in the interpreter that runs your code. The Python API runs synchronously and requires no terminal. For inference, use the same local GGUF and trusted CPU build as the [terminal workflow](terminal.md). Backend inspection executes the selected binary. Reading a journal requires neither a model nor a backend.
+
+## Try the examples
+
+From the repository root, list experiments in a local SQLite file. An absent file returns an empty list without creating a database.
+
+~~~sh
+python examples/report.py study.db
+~~~
+
+To populate it, run the [CPU example](../examples/cpu.py) with your local files. Then replace ID with the printed experiment ID and open the resulting HTML offline.
+
+~~~sh
+python examples/cpu.py model.gguf ./llama-bench --database study.db
+python examples/report.py study.db --id ID --output study.html
+~~~
+
+## API reference
+
+Import from `infercaliper`. File arguments accept a string or `pathlib.Path`. Runner options following the first positional argument are keyword-only.
+
+| Call | Result |
+|---|---|
+| `scan_hardware()` | `HardwareProfile` with local hardware observations |
+| `inspect_model(model)` | `ModelProfile` including the GGUF digest |
+| `inspect_backend(backend)` | `BackendCapabilities` for the probed executable |
+| `Client(database=None)` | Client bound to one journal |
+| `client.benchmark(workload, model=…, backend=…)` | New baseline `Experiment` |
+| `client.optimize(workload, model=…, backend=…)` | New search `Experiment`, defaulting to adaptive decode search with four trials and one finalist |
+| `client.reproduce(manifest, model=…, backend=…)` | New `Experiment` based on a JSON file |
+| `client.resume(key, model=…, backend=…)` | Updated `Experiment` under the same ID |
+| `client.list_runs()` | List of summary dictionaries, newest first |
+| `client.load(key="latest")` | Full `Experiment` snapshot |
+| `client.report(key="latest")` | Dictionary containing attempt counts and benchmark stability or optimization verdict |
+| `client.compare(reference, other, threshold_pct=5.0)` | Dictionary with `differences`, both reports and a `verdict` |
+| `client.export(key, fmt="json")` | Portable text as a string |
+
+`Workload(profile, input_tokens, output_tokens, context)` requires explicit counts even for named profiles. The total token count must be positive and fit the context. The default schedule uses one warmup, six measurement and six holdout rounds with serial execution, backend warmup enabled and a 300-second budget. Use `work.schedule()` to inspect the trial order without running it. The seed controls that order. See [workloads](benchmark.md#workloads) for token depths and cache behavior.
+
+An `Experiment` includes `id`, `created`, `schema_version`, `status`, `compatibility`, `summary` and `attempts`. Search records can also include `resolved_space`. Comparison accepts a finite threshold in [0, 100). Handle all four verdicts explicitly — `within_threshold`, `regression`, `incompatible` and `inconclusive`. See the [decision rules](research.md#reading-evidence) before using a verdict in automation.
 
 ## Benchmark and replay
 
@@ -27,6 +66,8 @@ with manifest.open("x", encoding="utf-8", newline="") as out:
     out.write(client.export(key, "manifest"))
 
 repeat = client.reproduce(manifest, model=model, backend=backend)
+if repeat["status"] != "complete":
+    raise RuntimeError(repeat["status"])
 comparison = client.compare(key, repeat["id"], threshold_pct=5)
 print(comparison["verdict"], comparison["differences"])
 ```
@@ -53,4 +94,4 @@ For interrupted runs, use `client.resume(key, model=model, backend=backend)` aft
 - `Client()` follows the default local configuration. An explicit database path bypasses it. `list_runs()` returns newest first. Pin IDs for repeatable comparisons. `load()` and `report()` default to the latest ID.
 - `load(key)` returns an `Experiment` dictionary. Treat the journal, inspection results and raw attempts as private. They can contain commands and paths. Use `export(key, fmt)` for portable text. Formats are `json` (default), `manifest`, `csv`, `markdown`, `yaml` and `html`. Replay accepts JSON. The SDK never writes an export destination itself.
 - Check `status` before using the summary, which can be absent while running. A trial failure or cancellation can be recorded in a returned experiment. Catch `InferCaliperError` for anticipated setup errors, including `ConfigError` and `BackendError`. File and SQLite errors can propagate as `OSError` and `sqlite3.Error`.
-- The typed top-level imports, Client methods and Experiment fields are the supported Python surface during Stage 6. Internal modules, nested backend observations, optimizer diagnostics and chart layout are experimental. Treat this development build as pre-release. Check schema versions before consuming saved data across releases.
+- The typed top-level imports, Client methods and Experiment fields form the public Python surface of this release candidate. Internal modules, nested backend observations, optimizer diagnostics and chart layout are experimental. Check schema versions before consuming saved data across releases.

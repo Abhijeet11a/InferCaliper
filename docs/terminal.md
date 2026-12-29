@@ -2,7 +2,7 @@
 
 ## First CPU run
 
-[Install from the checkout](../README.md#install-from-source) and activate the environment. Use an unsplit local GGUF and a trusted CPU build of llama-bench. Keep its libraries beside it. Replace the two example paths below. On Windows use the executable name `llama-bench.exe`. Quote paths with spaces. Avoid commas in model paths.
+[Install the CLI](installation.md) with pipx or activate your pip environment. Use an unsplit local GGUF and a trusted CPU build of llama-bench. Keep its libraries beside it. Replace the two example paths below. On Windows use the executable name `llama-bench.exe`. Quote paths with spaces. Avoid commas in model paths.
 
 ~~~sh
 infercaliper --version
@@ -58,10 +58,12 @@ log_level = "WARNING"
 
 Relative TOML directories resolve beside the file. `--output-dir DIR` overrides the journal directory for this invocation. Explicit `--database` takes precedence. Export destinations use the path you give.
 
-- Terminal output defaults to readable text. Redirection defaults to JSON. Force either with `--human` or `--json`. Help, version and completion print text. CSV uses its own format, so use a file destination with `--json`.
+- Terminal output defaults to readable text. Redirection defaults to JSON. Force either with `--human` or `--json`. Help, version and completion print text. When combining `--json` with CSV, Markdown, HTML or YAML export, use `--output` for the document. Stdout then contains a JSON receipt with `id`, `format` and `output`.
 - `--non-interactive` disables live views. Dashboard then returns a list or a single report. For scripts use `--json --non-interactive --quiet`. Use `--verbose` for diagnostic logging to stderr. `--no-color` or `NO_COLOR` disables dashboard colors.
 - `--dry-run` previews arguments without launching the backend or writing files. New plans validate workload settings only. Saved plans also read the source and verify file digests.
 - Exit codes are 0 for success, 1 for local data or I/O errors, 2 for usage or configuration, 3 for backend failure or stopped trials and 130 for handled cancellation. A completed inconclusive search succeeds.
+
+For a regression gate, run `infercaliper compare ID OTHER --check --threshold-pct 5 --json` with the reference ID first. Check the exit code before consuming stdout. A completed comparison returns 0 for within threshold, 4 for regression, 5 for incompatible runs and 6 for inconclusive evidence. Without `--check` a successfully produced comparison returns 0 regardless of verdict. Keep stderr separate from the JSON stream. See [decision rules](research.md#reading-evidence).
 
 Generate completion scripts with `infercaliper completion powershell`, `infercaliper completion bash` or `infercaliper completion zsh`. Review the generated text and load it in the matching shell. For example, in Bash use `source <(infercaliper completion bash)`. Command Prompt supports the CLI without shell completion.
 

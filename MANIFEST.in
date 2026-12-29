@@ -1,0 +1,6 @@
+include CHANGELOG.md ARCHITECTURE.md
+recursive-include examples *.py
+recursive-include docs *.md
+recursive-include research *.md
+exclude docs/directive.md
+recursive-include tests *.py
