@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CPU search study · InferCaliper</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:960px;margin:auto;padding:4rem 5%;background:#0c1216;color:#f2f6f5;font:105%/1.6 "Segoe UI",sans-serif}
+header,th,td{border-bottom:1px solid #38505a}
+header{padding-bottom:1rem;color:#78f6bf;font:1rem/1.6 Consolas,monospace}
+h1,h2{letter-spacing:-.04em;line-height:1.1}
+h1{font-size:clamp(2rem,6vw,3.8rem);margin-bottom:1rem}
+h2{margin-top:2.4rem}
+p{max-width:73ch;color:#c5d1d5}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:.85rem .6rem;text-align:right}
+th:first-child{text-align:left;padding-left:0}
+thead, strong{color:#ffcb85}
+small{display:block;font-weight:400}
+code{overflow-wrap:anywhere}
+@media(max-width:650px){body{padding-block:2rem}table{font-size:.87rem}th,td{padding:.6rem .2rem}td span{display:block}td span::before{content:""}}
+@media(min-width:651px){td span::before{content:" / "}}
+@media print{body,p,strong,header,thead{background:white;color:black}body{padding:0}}
+</style>
+</head>
+<body>
+<header>InferCaliper &nbsp; / &nbsp; CPU study &nbsp; / &nbsp; 29 Dec 2026</header>
+<main>
+<h1>Keep the default.</h1>
+<p><strong>Inconclusive.</strong> Every default control was unstable. Three finalists were also unstable and one failed during confirmation. The four-thread result alone cannot establish a repeatable gain.</p>
+<h2>Median decode throughput</h2>
+<p>Tokens per second, measurement followed by holdout. Time includes screening and confirmation after setup. This offline summary presents the recorded study medians. Individual observations remain in the original journal.</p>
+<table>
+<thead><tr><th scope="col">Strategy</th><th scope="col">Default</th><th scope="col">Finalist</th><th scope="col">Time<br>(s)</th></tr></thead>
+<tbody>
+<tr><th scope="row">Grid<small>Flash on</small></th><td>2534.4<span>3615.0</span></td><td>Failed</td><td>52.49</td></tr>
+<tr><th scope="row">Random<small>1 thread¹</small></th><td>2435.8<span>2872.7</span></td><td>2857.2<span>2912.0</span></td><td>86.39</td></tr>
+<tr><th scope="row">Adaptive<small>mmap²</small></th><td>2996.0<span>3170.4</span></td><td>1539.7<span>1731.7</span></td><td>88.14</td></tr>
+<tr><th scope="row">Hardware<small>4 threads</small></th><td>2989.6<span>2382.7</span></td><td>4194.7<span>5207.7</span></td><td>82.25</td></tr>
+</tbody></table>
+<p>¹ Batch and microbatch 32. &nbsp; ² Microbatch 32.</p>
+<p>Each strategy made 54 attempts. Grid recorded the only failure, a backend exit code of 1 of unknown cause. The study checked all 215 successful rates against backend timings.</p>
+<h2>Experiment design</h2>
+<p>Windows x64 · Intel Core i5-13420H · 8 physical cores · 12 logical threads · llama-bench CPU build 13792 · stories260K F32.</p>
+<p>Each search screened two alternatives and the default with 16 synthetic input tokens and 8 output tokens, seed 42 and a 90-second limit. Confirmation used seed 43 with six observations per step for measurement and six for holdout. The workload stayed the same.</p>
+<p>The searches ran in table order on a shared laptop. Background work, heat and execution order could affect the results. Repeat on an isolated machine with more seeds and independent workloads before choosing a strategy.</p>
+</main>
+</body>
+</html>
