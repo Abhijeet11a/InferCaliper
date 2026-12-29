@@ -172,7 +172,9 @@ def finalize(db: sqlite3.Connection, key: str, summary: Record) -> None:
         )
 
 
-def read(path: Path, key: str) -> Record:
+@contextmanager
+def reader(path: Path) -> Iterator[sqlite3.Connection]:
+    """Use a consistent read-only snapshot, even while a writer is active."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
@@ -181,6 +183,11 @@ def read(path: Path, key: str) -> Record:
             or db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION
         ):
             raise ConfigError("Unknown experiment database or schema version.")
+        yield db
+
+
+def read(path: Path, key: str) -> Record:
+    with reader(path) as db:
         row = db.execute("SELECT * FROM experiments WHERE id=?", (key,)).fetchone()
         if row is None or row["schema_version"] != SCHEMA:
             raise ConfigError("Unknown experiment or schema version.")

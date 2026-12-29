@@ -1,0 +1,64 @@
+name: Terminal checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install and exercise the console entry point
+        run: |
+          python -m pip install ".[dev]" pexpect
+          python -m pip check
+          infercaliper --version
+          infercaliper doctor --json | python -c 'import json, sys; assert json.load(sys.stdin)["os"] == "Linux"'
+          infercaliper scan --json | python -c 'import json, sys; print(json.load(sys.stdin)["architecture"])'
+          infercaliper optimize --model "test model.gguf" --dry-run --json | python -c 'import json, sys; assert json.load(sys.stdin)["dry_run"]'
+      - name: Test Bash, Zsh and dashboard keys in a pseudo-terminal
+        run: |
+          if ! command -v zsh >/dev/null; then
+            mkdir -p "$RUNNER_TEMP/shell"
+            pushd "$RUNNER_TEMP/shell"
+            sudo apt-get update -qq
+            apt-get download zsh zsh-common
+            for package in *.deb; do dpkg-deb -x "$package" .; done
+            export PATH="$PWD/usr/bin:$PWD/bin:$PATH"
+            export MODULE_PATH="$(dirname "$(find "$PWD" -name zle.so -print -quit)")/.."
+            export FPATH="$(find "$PWD/usr/share/zsh/functions" -type d | paste -sd:)"
+            popd
+          fi
+          zsh --version
+          TERM=xterm python - <<'PY'
+          import pexpect
+          for shell, flags in (("bash", ["--norc", "-i"]), ("zsh", ["-f", "-i"])):
+              with pexpect.spawn(shell, flags, encoding="utf-8", timeout=20) as child:
+                  child.sendline(f"source <(infercaliper completion {shell}) && echo SHELL_$((10+5))")
+                  child.expect_exact("SHELL_15")
+                  child.send("infercaliper experiments sh\t")
+                  child.sendline(" --help")
+                  child.expect_exact("usage: infercaliper experiments show")
+                  print(shell, "completed experiments show")
+          with pexpect.spawn("infercaliper", ["dashboard"], encoding="utf-8", timeout=15) as child:
+              child.expect_exact("No experiments yet")
+              child.send("?")
+              child.expect_exact("Toggle help")
+              child.send("q")
+              child.expect(pexpect.EOF)
+              child.close()
+              assert child.exitstatus == 0
+          PY
+      - name: Run regression suite
+        run: python -m pytest -q --tb=short

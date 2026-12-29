@@ -103,8 +103,15 @@ def device_mode(bench: LlamaBench, caps: BackendCapabilities) -> str:
         and not caps.cuda_devices
     ):
         return "cpu"
+    # b13792 appends its CUDA initialization log on stderr. Admit only the
+    # single-device suffix, keeping unexpected devices and diagnostics unknown.
+    cuda_log = (
+        r"ggml_cuda_init: found 1 CUDA devices \(Total VRAM: \d+ MiB\):\s+"
+        r"ggml_cuda_init: driver \d+\.\d+, runtime \d+\.\d+\s+"
+        r"Device 0: [^\n]+, compute capability \d+\.\d+, VMM: (?:yes|no), VRAM: \d+ MiB"
+    )
     if caps.cuda_devices == ("CUDA0",) and re.fullmatch(
-        r"(?i)\s*Available devices:\s*CUDA0:[^\n]+\s*", listing
+        rf"(?i)\s*Available devices:\s*CUDA0:[^\n]+(?:\s+{cuda_log})?\s*", listing
     ):
         return "cuda0"
     return "unknown"
