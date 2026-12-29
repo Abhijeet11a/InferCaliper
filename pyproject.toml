@@ -9,13 +9,13 @@ description = "Inference, engineered better."
 readme = "README.md"
 requires-python = ">=3.11"
 classifiers = ["Private :: Do Not Upload"]
-dependencies = ["platformdirs>=4"]
+dependencies = ["platformdirs>=4", "psutil>=6"]
 
 [project.scripts]
 infercaliper = "infercaliper.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest", "mypy", "ruff", "build"]
+dev = ["pytest", "mypy", "ruff", "build", "types-psutil"]
 
 [tool.mypy]
 strict = true

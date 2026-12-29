@@ -1,9 +1,9 @@
 # InferCaliper architecture
 
-Stage 1 defines contracts in [core.py](src/infercaliper/core.py).
+Stage 1 defines contracts in [core.py](src/infercaliper/core.py). Stage 2 adds diagnostic services and a single guarded smoke trial.
 
 ```text
-CLI → validated TOML → doctor → JSON stdout
+CLI → validated TOML → doctor or service.py → JSON stdout
                     ↘ structured events → stderr
 ```
 
@@ -36,3 +36,15 @@ Plan one isolated local subprocess per trial for crash containment and cancellat
 Use `infercaliper --config path/to/config.toml doctor` to override the platform-specific user configuration file. Relative data_dir paths resolve against the file. log_level accepts DEBUG, INFO, WARNING or ERROR. Exit codes are 0 for success, 1 for general failure, 2 for usage or configuration errors and 3 for backend errors. Missing llama-bench is a diagnostic finding.
 
 [Requirements and risks](docs/requirements.md) · [Research](research/competition.md)
+
+## Stage 2 runtime
+
+The CLI calls service.py. hardware.py reads system memory, CPU features and NVIDIA telemetry. gguf.py bounds little-endian v2/v3 metadata, validates supported tensor spans and hashes the file. Parameter count is stored tensor elements. Inspection cannot prove semantic integrity. Unsupported tensor encodings and split files are rejected.
+
+For dense llama, mistral, qwen2 and gemma with scalar attention dimensions, estimate FP16 KV bytes as 2 × layers × KV heads × (key + value dimensions) × context rounded up to 256 tokens. Use file size for weights and a heuristic 256 MiB plus activation and attention workspace for buffers. Budget the full model on host, a proportional share plus one extra layer on GPU and 25% uncertainty on both. Unknown estimates block trials. These estimates have no measurement calibration.
+
+backend.py probes local help before selecting aliases, version and device listing. Only generation smoke tests are in scope. No server, installer, optimizer or trial storage. Require free RAM above the estimate plus max(1 GiB, 10% total). Single CUDA0 trials also require one NVIDIA device, known temperature below 80 °C and free VRAM above estimate plus max(512 MiB, 20% total). Check reserves during execution and after exit. Per-user OS locks in the user cache release on close. Lock files remain to avoid inode races. After failure the adapter refuses further trials. Review the cause before a new invocation.
+
+process.py bounds each output stream to 1 MiB, uses no temporary result files and monitors deadlines independently of sampling. Windows _job.py joins a kill-on-close job before starting the binary. Linux uses a private session and process group. Use trusted, non-daemonizing binaries only. Sampling can miss spikes or brief trials and cannot guarantee protection from hardware damage. An in-flight telemetry query may take up to six seconds to finish during cleanup. Peak VRAM remains unknown.
+
+References consulted for the adapter and format include the [llama-bench guide](https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench), [argument and JSON implementation](https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/llama-bench.cpp) and [GGUF specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md). Verified local executable help with Windows CPU build b13792.
