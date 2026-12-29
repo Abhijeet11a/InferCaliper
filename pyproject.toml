@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "infercaliper"
+version = "0.1.0.dev0"
+description = "Inference, engineered better."
+readme = "README.md"
+requires-python = ">=3.11"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = ["platformdirs>=4"]
+
+[project.scripts]
+infercaliper = "infercaliper.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest", "mypy", "ruff", "build"]
+
+[tool.mypy]
+strict = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
