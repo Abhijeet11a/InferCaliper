@@ -108,12 +108,19 @@ def start(db: sqlite3.Connection, manifest: Record, resume: str | None) -> str:
         return resume
 
 
-def begin(db: sqlite3.Connection, key: str, position: int, trial: Trial) -> int:
+def begin(
+    db: sqlite3.Connection,
+    key: str,
+    position: int,
+    trial: Trial,
+    *,
+    design: Record | None = None,
+) -> int:
     with db:
         cursor = db.execute(
             """INSERT INTO attempts(experiment,position,started,trial,status)
                               VALUES(?,?,?,?,'running')""",
-            (key, position, timestamp(), encode(asdict(trial))),
+            (key, position, timestamp(), encode({**asdict(trial), **(design or {})})),
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
@@ -126,6 +133,8 @@ def finish(
     status: str,
     observation: Record,
     reason: str | None,
+    *,
+    terminal: bool = True,
 ) -> None:
     with db:
         cursor = db.execute(
@@ -135,7 +144,7 @@ def finish(
         )
         if cursor.rowcount != 1:
             raise InferCaliperError("Attempt is no longer active.")
-        if status != "ok":
+        if status != "ok" and terminal:
             db.execute("UPDATE experiments SET status=? WHERE id=?", (status, key))
 
 

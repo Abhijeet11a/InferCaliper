@@ -7,6 +7,10 @@ CLI → validated TOML → doctor or service.py → JSON stdout
                     ↘ structured events → stderr
 ```
 
+## Optimization
+
+The optimize subcommand validates options in optimize.py. The application service in optimization.py reuses baseline.measure for one guarded observation at a time. It stores the arm, candidate, phase and settings alongside each trial in the existing SQLite journal. search.py implements finite search strategies and Pareto filtering without a native runtime. Stage 1 protocols below describe the broader architecture. The synthetic backend needs richer observations than the minimal BenchmarkResult contract.
+
 ## Planned experiment flow
 
 ```text

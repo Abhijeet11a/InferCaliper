@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import __version__
+from . import __version__, optimize
 from .config import InferCaliperError, configure_logging, doctor, load_config
 from .service import diagnostics
 
@@ -18,6 +18,7 @@ def main() -> int:
     )
     parser.add_argument("--config", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
+    optimize.register(commands.add_parser("optimize"))
     commands.add_parser("doctor")
     commands.add_parser("hardware")
     for name in ("backend", "inspect", "smoke"):
@@ -34,6 +35,8 @@ def main() -> int:
         parser.error("GPU layers must be nonnegative")
     try:
         config = load_config(args.config)
+        if args.command == "optimize":
+            return optimize.main(args, config.data_dir)
         logger = configure_logging(config.log_level)
         logger.info("Checking local environment")
         result = (

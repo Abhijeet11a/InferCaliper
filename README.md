@@ -2,7 +2,9 @@
 
 **Work in progress. This is an unfinished development build.**
 
-InferCaliper is a local Python toolkit for measuring model inference on your own hardware. Automated tuning is still planned. These first three development checkpoints are reconstructed from the working source and tested separately.
+InferCaliper measures and tunes local GGUF inference with llama-bench. Start with the [optimization guide](docs/optimization.md) for a bounded CPU comparison, constraints and interpretation of inconclusive results.
+
+Use `infercaliper optimize --help` to explore grid, random and adaptive search. The optimizer checks resource limits and repeats measurements for finalists and the default. In our tiny-model CPU comparison, neither random nor adaptive search demonstrated a reliable speedup. The result was inconclusive.
 
 ## Install from source
 

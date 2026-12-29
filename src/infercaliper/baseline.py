@@ -147,7 +147,9 @@ def command(
 class Monitor:
     """System-wide samples, with boundary readings separate from in-run peaks."""
 
-    def __init__(self, gpu: bool, estimates: Record):
+    def __init__(self, gpu: bool, estimates: Record, limits: Record | None = None):
+        self.read_cards = gpu or limits is None or bool(limits.keys() - {"ram"})
+        self.limits = limits or {}
         self.gpu = gpu
         self.estimates = estimates
         self.start = time.monotonic()
@@ -155,7 +157,7 @@ class Monitor:
 
     def sample(self, phase: str = "during") -> None:
         total, free = hardware.memory()
-        cards = hardware.devices()
+        cards = hardware.devices() if self.read_cards else None
         self.samples.append(
             {
                 "phase": phase,
@@ -166,6 +168,25 @@ class Monitor:
                 "gpus": [asdict(card) for card in cards] if cards is not None else None,
             }
         )
+        sample = self.samples[-1]
+        for metric, bound in self.limits.items():
+            value = (
+                sample["ram_unavailable_bytes"]
+                if metric == "ram"
+                else getattr(cards[0], metric)
+                if cards and len(cards) == 1
+                else None
+            )
+            if value is None or value > bound:
+                raise Infeasible(f"Missing or excessive {metric} reading.")
+            if phase == "before" and (
+                metric == "ram" or (metric == "used_bytes" and self.gpu)
+            ):
+                estimate = self.estimates["cpu" if metric == "ram" else "gpu"]
+                if estimate is None or value + estimate > bound:
+                    raise Infeasible(
+                        f"Insufficient estimated headroom under {metric} limit."
+                    )
         need = self.estimates["cpu"] if phase == "before" else 0
         if (
             not total
@@ -245,6 +266,9 @@ def measure(
     cpu_reference: bool,
     allow_cuda: bool,
     observation: Record,
+    *,
+    extra: list[str] | None = None,
+    limits: Record | None = None,
 ) -> None:
     limit = dict(model.metadata).get(model.architecture + ".context_length")
     if type(limit) is not int or workload.context > limit:
@@ -261,6 +285,7 @@ def measure(
             "Default device cannot be admitted. Require a verified CPU build, explicit --allow-cuda for single unmapped CUDA0 or --cpu-reference."
         )
     args = command(caps, model, trial, workload, cpu_reference)
+    args.extend(extra or [])
     env = os.environ.copy()
     if cpu_reference:
         env["CUDA_VISIBLE_DEVICES"] = ""
@@ -273,7 +298,7 @@ def measure(
     )
     estimates = estimate(model, budget)
     observation["estimated_bytes"] = estimates
-    monitor = Monitor(gpu, estimates)
+    monitor = Monitor(gpu, estimates, limits)
     with gpu_lock(0) if gpu else nullcontext():
         try:
             if time.monotonic() >= deadline:
