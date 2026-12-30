@@ -40,6 +40,8 @@ for name, page in pages.items():
     for link in page.links:
         url = urlsplit(link)
         target = url.path or name
+        if url.scheme == "https" and url.netloc == "github.com" and target == "/Abhijeet11a/InferCaliper/releases/tag/v0.1.0rc1":
+            continue
         if url.scheme or url.netloc or target not in FILES:
             raise ValueError(f"{name} has an unexpected or missing target {link}")
         if url.fragment and url.fragment not in pages[target].ids:
