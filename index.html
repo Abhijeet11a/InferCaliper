@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Benchmark local GGUF inference with llama-bench. Compare tuning strategies, repeat experiments and export offline reports with the InferCaliper CLI and Python SDK.">
+  <title>InferCaliper · Local inference benchmarks</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="mark.svg" alt="" width="36" height="36">InferCaliper</a>
+    <nav aria-label="Main"><a href="#install">Install</a><a href="#cli">CLI</a><a href="#sdk">Python SDK</a><a href="#results">Results</a></nav>
+  </div>
+</header>
+<main id="main">
+  <div class="wrap hero">
+    <div>
+      <p class="version">0.1.0rc1 &nbsp;/&nbsp; Release candidate</p>
+      <h1>Benchmark local inference.</h1>
+      <p class="lede">Measure GGUF throughput on your own machine. Test settings against the default and check whether the gains hold up.</p>
+      <div class="actions"><a class="button" href="#install">Get started <span aria-hidden="true">↓</span></a><a href="#results">Explore results <span aria-hidden="true">↓</span></a></div>
+    </div>
+    <div class="terminal" role="group" aria-label="Illustrated CLI walkthrough">
+      <div class="titlebar"><span><b aria-hidden="true">❯_</b> infercaliper</span><small>CPU study · summarized</small></div>
+      <ol class="session">
+        <li><code>infercaliper models inspect stories260K.gguf</code><samp>F32   ·   292,800 parameters</samp></li>
+        <li><code>infercaliper optimize --model stories260K.gguf --strategy hardware --trials 2 --input-tokens 16 --output-tokens 8 --warmups 0 --max-seconds 90</code><samp>54 attempts   ·   0 failures   ·   82.25 s</samp></li>
+        <li><code>infercaliper report latest</code><samp>Unstable control   ·   Keep the default</samp></li>
+      </ol>
+      <div class="controls" hidden>
+        <button type="button" id="play">Play</button>
+        <div class="steps" aria-label="Walkthrough steps" role="group">
+          <button type="button">Inspect</button><button type="button">Tune</button><button type="button">Report</button>
+        </div>
+      </div>
+    </div>
+    <script src="walkthrough.js" defer></script>
+  </div>
+  <div class="guide">
+    <section id="install" class="wrap">
+      <div><h2>Install</h2><p>Use Python 3.11 or newer. From the source directory, install into an activated virtual environment for both the CLI and SDK.</p></div>
+      <div>
+        <pre><code>python -m pip install .
+infercaliper --version
+infercaliper doctor</code></pre>
+        <details>
+          <summary>CLI only with pipx</summary>
+          <p>Run this from the source directory with pipx on your PATH. Its isolated environment exposes the terminal command. Use pip in your project environment to import the SDK.</p>
+          <pre><code>pipx install .
+infercaliper --help</code></pre>
+        </details>
+        <details>
+          <summary>Install the local release wheel</summary>
+          <p><a href="https://github.com/Abhijeet11a/InferCaliper/releases/tag/v0.1.0rc1">Download the beta wheel and checksums from GitHub Releases</a>. Verify its digest against the checksums, then run this from the folder containing it.</p>
+          <pre><code>python -m pip install ./infercaliper-0.1.0rc1-py3-none-any.whl</code></pre>
+        </details>
+      </div>
+    </section>
+    <section id="cli" class="wrap">
+      <div><h2>CLI quickstart</h2><p>Bring an unsplit GGUF model and a trusted CPU build of llama-bench with its libraries. Replace the paths below. On Windows, use <code>./llama-bench.exe</code>.</p><p>Backend inspection and inference execute the program with your privileges.</p></div>
+      <div>
+        <h3>Check the model and run a short trial</h3>
+        <pre><code>infercaliper models inspect "model.gguf"
+infercaliper smoke "model.gguf" --backend "./llama-bench"</code></pre>
+        <h3>Measure a CPU reference</h3>
+        <pre><code>infercaliper benchmark "model.gguf" --backend "./llama-bench" --cpu-reference
+infercaliper report latest
+infercaliper export latest --format html --output report.html</code></pre>
+        <p>Open the HTML file offline. Pick an unused filename for each export. Review hardware details and file digests before sharing.</p>
+        <details>
+          <summary>Preview a tuning run</summary>
+          <pre><code>infercaliper optimize --model "model.gguf" --backend "./llama-bench" --profile quick --dry-run</code></pre>
+          <p>Review the plan, then remove <code>--dry-run</code> to measure candidates. Run <code>infercaliper dashboard</code> in another terminal to watch progress. Keep the default if the result is inconclusive.</p>
+        </details>
+        <details>
+          <summary>Reproduce a benchmark</summary>
+          <pre><code>infercaliper export latest --format manifest --output run.json
+infercaliper reproduce run.json --model "model.gguf" --backend "./llama-bench"
+infercaliper experiments list</code></pre>
+          <p>Review the manifest before replay. A fresh run checks file identities and remeasures the workload. Substitute two benchmark IDs in <code>infercaliper compare REFERENCE CURRENT</code> to check compatibility and compare rates.</p>
+        </details>
+      </div>
+    </section>
+    <section id="sdk" class="wrap">
+      <div><h2>Python SDK</h2><p>Record a synchronous CPU benchmark in a local SQLite journal. Measure prefill and decode separately, with six repeats for each phase and six more for holdout.</p></div>
+      <div>
+        <pre><code><em>from</em> pathlib <em>import</em> Path
+<em>from</em> infercaliper <em>import</em> Client, Workload
+
+client = Client(<i>"study.db"</i>)
+work = Workload(
+    <i>"custom"</i>, input_tokens=12, output_tokens=8,
+    context=32, repetitions=6, holdouts=6,
+    warmups=0, seed=42, max_seconds=120,
+)
+run = client.benchmark(
+    work, model=Path(<i>"model.gguf"</i>),
+    backend=Path(<i>"./llama-bench"</i>), cpu_reference=True,
+)
+<em>if</em> run[<i>"status"</i>] != <i>"complete"</i>:
+    <em>raise</em> RuntimeError(run[<i>"status"</i>])
+
+key = run[<i>"id"</i>]
+<em>with</em> open(f<i>"{key}.html"</i>, <i>"x"</i>, encoding=<i>"utf-8"</i>) <em>as</em> out:
+    out.write(client.export(key, <i>"html"</i>))</code></pre>
+        <p>Use <code>client.list_runs()</code> to find previous IDs and <code>client.load(key)</code> to inspect one experiment. Keep raw records private. They can include local paths and commands.</p>
+      </div>
+    </section>
+    <section id="results" class="wrap">
+      <div><h2>Results</h2><p>29 December 2026<br>Intel Core i5-13420H · Windows x64<br>stories260K F32 · llama-bench 13792</p></div>
+      <div>
+            <figure aria-labelledby="plot-title">
+      <figcaption id="plot-title"><span>Holdout decode</span> <small>tokens / sec</small></figcaption>
+      <div class="legend"><span>Default</span><span>Finalist</span></div>
+      <div class="plot">
+        <div class="scale"><span>0</span><span>2k</span><span>4k</span><span>6k</span></div>
+        <div class="series"><strong>Grid</strong>
+          <div><span class="bar" style="--rate:3615"><b>Default</b>3615.0</span><span class="fail"><b>Finalist</b>Failed</span></div>
+        </div>
+        <div class="series"><strong>Random</strong>
+          <div><span class="bar" style="--rate:2872.7"><b>Default</b>2872.7</span><span class="bar" style="--rate:2912"><b>Finalist</b>2912.0</span></div>
+        </div>
+        <div class="series"><strong>Adaptive</strong>
+          <div><span class="bar" style="--rate:3170.4"><b>Default</b>3170.4</span><span class="bar" style="--rate:1731.7"><b>Finalist</b>1731.7</span></div>
+        </div>
+        <div class="series"><strong>Hardware</strong>
+          <div><span class="bar" style="--rate:2382.7"><b>Default</b>2382.7</span><span class="bar" style="--rate:5207.7"><b>Finalist</b>5207.7</span></div>
+        </div>
+      </div>
+      <div class="verdict"><span>stories260K · CPU</span><a href="report.html">Inconclusive ↗</a></div>
+    </figure>
+        <h3>Why keep the default?</h3>
+        <p>The four-thread finalist reached a median of 5207.7 decode tokens per second on holdout. Its default control shifted from 2989.6 to 2382.7 between phases. All four controls were unstable, and one finalist failed.</p>
+        <p>Two alternatives per strategy on a shared laptop gave too little evidence to rank them. The tiny synthetic workload measures throughput. Application latency and text quality remain untested.</p>
+        <div class="actions"><a href="report.html">View study details <span aria-hidden="true">↗</span></a><a href="report.html" download="infercaliper-cpu-study.html">Save offline report <span aria-hidden="true">↓</span></a></div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="wrap"><a href="#top">InferCaliper ↑</a><span>GitHub beta available · PyPI publication upcoming</span></footer>
+</body>
+</html>
