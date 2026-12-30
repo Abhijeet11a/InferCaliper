@@ -9,6 +9,8 @@ CLI → validated TOML → doctor or service.py → JSON stdout
 
 ## Optimization
 
+Interactive studies use a separate versioned JSON contract. The CLI calls guided.py, which routes to discovery.py, interactive.py and community.py. The Python API calls those services directly. streaming.py supervises one authenticated loopback llama-server per request via the existing process and monitor boundaries. Only fixed prompts are used. Replies are checked in memory and discarded. Synthetic SQLite experiments keep their existing format. See [interactive studies](docs/interactive.md).
+
 The optimize subcommand validates options in optimize.py. The application service in optimization.py reuses baseline.measure for one guarded observation at a time. It stores the arm, candidate, phase and settings alongside each trial in the existing SQLite journal. search.py implements finite search strategies and Pareto filtering without a native runtime. Stage 1 protocols below describe the broader architecture. The synthetic backend needs richer observations than the minimal BenchmarkResult contract.
 
 ## Planned experiment flow

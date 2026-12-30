@@ -1,6 +1,6 @@
 # InferCaliper
 
-Measure local GGUF inference, compare settings and save the evidence behind a tuning decision. InferCaliper runs a local llama-bench executable, records individual attempts in SQLite and makes the same experiments available from the terminal and Python.
+Measure local GGUF inference, compare settings and save the evidence behind a tuning decision. Use llama-server for streamed requests or llama-bench for synthetic experiments. Both workflows are available from the terminal and Python.
 
 **0.1.0rc1 · Local release candidate** · Registry publication is upcoming. Install from this checkout or a local distribution. Inference needs no hosted service or API key.
 
@@ -19,7 +19,20 @@ infercaliper optimize --model model.gguf --profile quick --dry-run --json
 
 For a CLI-only install, use `pipx install .` instead. See [installation](docs/installation.md) for platform-specific commands, wheel and source archive installation, and troubleshooting.
 
-## Make a local measurement
+## Find models and measure requests
+
+Use trusted tools on PATH. Discovery probes llama.cpp executables and checks the local Ollama inventory. It never pulls a model. Replace `model.gguf` with a discovered instruction model.
+
+~~~sh
+infercaliper discover
+infercaliper fit model.gguf --contexts 1024 2048
+infercaliper evaluate --model model.gguf --output study.json
+infercaliper dashboard --study study.json
+~~~
+
+The default study runs 18 short CPU requests. [Interactive studies](docs/interactive.md) explains the answer checks, recommendation rules, CUDA safeguards, retesting, configuration exports and optional local community summary.
+
+## Make a synthetic measurement
 
 Start with an unsplit GGUF and a trusted CPU build of llama-bench. Replace the paths below with your files. On Windows select `./llama-bench.exe`. Keep the backend libraries together and avoid commas in the model path. Backend inspection and inference execute the chosen binary with your privileges.
 

@@ -2,6 +2,26 @@
 
 Use a [pip installation](installation.md) in the interpreter that runs your code. The Python API runs synchronously and requires no terminal. For inference, use the same local GGUF and trusted CPU build as the [terminal workflow](terminal.md). Backend inspection executes the selected binary. Reading a journal requires neither a model nor a backend.
 
+## Streamed studies
+
+Use the [interactive study](interactive.md) services directly with `Path` objects. They return dictionaries separate from the SQLite journal.
+
+~~~python
+from pathlib import Path
+
+from infercaliper import discovery, interactive
+
+print(discovery.discover([]))
+model = Path("model.gguf")
+print(discovery.advise(model, [1024, 2048]))
+study = interactive.evaluate(model, server=Path("./llama-server"))
+print(study["summary"])
+if study["summary"]["recommended_threads"] is not None:
+    print(interactive.configuration(study, "llama-server"))
+~~~
+
+Use `interactive.read(path)` to validate a saved study and `interactive.compare(previous, current)` to check a repeat. Use `community.project(study, consent=True)` only for an explicitly requested local aggregate and `community.validate(payload)` to check its schema. Import `community` from `infercaliper`. Neither sends data.
+
 ## Try the examples
 
 From the repository root, list experiments in a local SQLite file. An absent file returns an empty list without creating a database.
@@ -55,8 +75,17 @@ client = Client("infercaliper.db")
 print(scan_hardware().logical_threads)
 print(inspect_backend(backend).build, inspect_model(model).sha256)
 
-work = Workload("custom", input_tokens=12, output_tokens=8, context=32,
-                repetitions=6, holdouts=6, warmups=0, seed=42, max_seconds=120)
+work = Workload(
+    "custom",
+    input_tokens=12,
+    output_tokens=8,
+    context=32,
+    repetitions=6,
+    holdouts=6,
+    warmups=0,
+    seed=42,
+    max_seconds=120,
+)
 original = client.benchmark(work, model=model, backend=backend)
 if original["status"] != "complete":
     raise RuntimeError(original["status"])
@@ -80,8 +109,15 @@ Reproduction checks the local files against the saved digests. Review the manife
 from dataclasses import replace
 
 screen = replace(work, repetitions=1)
-tuned = client.optimize(screen, model=model, backend=backend,
-                        strategy="compare", objective="decode", trials=2, finalists=1)
+tuned = client.optimize(
+    screen,
+    model=model,
+    backend=backend,
+    strategy="compare",
+    objective="decode",
+    trials=2,
+    finalists=1,
+)
 print(tuned["status"], client.report(tuned["id"])["verdict"])
 ```
 
