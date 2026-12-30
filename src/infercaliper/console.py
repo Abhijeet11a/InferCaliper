@@ -91,6 +91,32 @@ def human(title: str, data: Record, width: int) -> str:
                 }
         return view
 
+    if (
+        title in ("dashboard", "evaluate", "retest")
+        and isinstance(data.get("summary"), dict)
+        and "groups" in data["summary"]
+    ):
+        summary_data = data["summary"]
+        lines.append("Interactive study / medians and sampled system peaks")
+        for row in summary_data["groups"]:
+
+            def metric(key: str, scale: int = 1, row: Record = row) -> str:
+                value = row[key]
+                return "?" if value is None else f"{value / scale:.1f}"
+
+            lines.append(f"{row['workload']} / {row['arm']}   {row['passes']} passed")
+            lines.append(
+                f"  First {metric('ttft_ms')} ms   Total {metric('latency_ms')} ms   {metric('tokens_per_second')} tok/s"
+            )
+            lines.append(
+                f"  RAM {metric('peak_ram_bytes', 1 << 20)} MiB   VRAM {metric('peak_vram_bytes', 1 << 20)} MiB"
+            )
+        data = {
+            k: v
+            for k, v in data.items()
+            if k not in ("hardware", "samples", "summary") and not k.endswith("_sha256")
+        }
+        data.update({k: v for k, v in summary_data.items() if k != "groups"})
     if "attempts" in data and "compatibility" in data:
         data = records.report(data)
     if "compatible" in data:

@@ -16,6 +16,7 @@ from . import (
     console,
     dashboard,
     experiments,
+    guided,
     optimize,
     records,
     runs,
@@ -84,12 +85,13 @@ def build_parser(shared: Parser) -> Parser:
         parents=[shared],
         allow_abbrev=False,
         description="InferCaliper | Measure and tune local GGUF inference.",
-        epilog="Start with infercaliper doctor, then infercaliper optimize --help. Global options work before or after a command.",
+        epilog="Start with infercaliper discover, then infercaliper evaluate --help. Global options work before or after a command.",
     )
     p.add_argument("--version", action="version", version=f"InferCaliper {__version__}")
     root: argparse.ArgumentParser = p
     p.set_defaults(action=None, cpu_reference=False)
     commands = root.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    guided.register(commands)
     commands.add_parser("doctor", help="check Python and llama-bench discovery")
     commands.add_parser(
         "scan",
@@ -177,7 +179,11 @@ def build_parser(shared: Parser) -> Parser:
     board = commands.add_parser(
         "dashboard", help="browse experiments live or print a snapshot"
     )
-    board.add_argument("id", nargs="?", help="open a run by ID or latest")
+    source = board.add_mutually_exclusive_group()
+    source.add_argument("id", nargs="?", help="open a run by ID or latest")
+    source.add_argument(
+        "--study", type=Path, help="show a saved interactive study snapshot"
+    )
     board.add_argument("--database", type=Path)
     commands.add_parser(
         "completion", help="print a shell completion script"
@@ -223,6 +229,14 @@ def dispatch(
                 if k
                 in (
                     "backend",
+                    "server",
+                    "report",
+                    "context",
+                    "contexts",
+                    "repeats",
+                    "baseline_threads",
+                    "candidate_threads",
+                    "target",
                     "model",
                     "gpu_layers",
                     "timeout",
@@ -233,7 +247,11 @@ def dispatch(
                 and v is not None
             },
         }, 0
+    if cmd in guided.COMMANDS:
+        return guided.run(a)
     if cmd == "dashboard":
+        if a.study:
+            return guided.snapshot(a.study), 0
         key = records.resolve(db, a.id) if a.id else None
         if interactive:
             dashboard.run(
@@ -290,7 +308,7 @@ def main() -> int:
             print(completion.script(parser, args.shell), end="")
             return 0
 
-        if getattr(args, "gpu_layers", 0) < 0:
+        if (getattr(args, "gpu_layers", 0) or 0) < 0:
             raise ConfigError("GPU layers must be nonnegative.")
         if not 0 < getattr(args, "timeout", 30) <= 3600:
             raise ConfigError("Timeout must be positive and at most 3600 seconds.")
